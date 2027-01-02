@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rajsheack-sys.github.io/song-of-hits/sitemap.xml

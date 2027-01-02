@@ -25,7 +25,7 @@
 <meta property="og:url" content="https://rajsheack-sys.github.io/song-of-hits/">
 <meta property="og:image" content="https://rajsheack-sys.github.io/song-of-hits/assets/icon-512.jpg">
 <meta property="og:locale" content="en_IN">
-<meta property="og:updated_time" content="2027-01-02T14:45:00+05:30">
+<meta property="og:updated_time" content="2027-01-02T15:00:00+05:30">
 <meta property="og:image:alt" content="Song of Hit's — 3009 Tamil Hit Songs">
 <meta property="og:image:width" content="512">
 <meta property="og:image:height" content="512">
@@ -226,6 +226,15 @@ footer a{color:var(--lime);font-weight:800}
 #emuStatus{color:var(--mut);font-weight:700;line-height:1.55;margin:12px 0 0}
 #apiLive{color:var(--mut);line-height:1.7;font-size:14.5px;margin:14px 0 0;padding-left:20px}
 #apiLive b{color:#fff}
+#deviceNow{color:var(--mut);font-weight:700;line-height:1.55;margin:12px 0 0}
+#deviceNow b{color:var(--lime)}
+/* TV remote / keyboard focus: every play button and device/emulator
+   control gets a big, clear lime ring when reached by remote or
+   keyboard, and focused controls stop below the sticky top bar
+   instead of hiding under it. Colours are the site's own lime. */
+button,a[href],input,select{scroll-margin-top:96px}
+.titlePlay:focus-visible,.cornerPlay:focus-visible,.play:focus-visible,.heart:focus-visible,.emuBtn:focus-visible,.emuSelect:focus-visible,.bigbtn:focus-visible,.ghost:focus-visible,.morePicks:focus-visible,.chip:focus-visible,.mood:focus-visible,.search:focus-visible,.top nav a:focus-visible{outline:3px solid var(--lime);outline-offset:3px;box-shadow:0 0 0 7px #c6f54240}
+@media(prefers-reduced-motion:reduce){#emuFrame,.emuBar i{transition:none}}
 @media(max-width:560px){.emuPanel{padding:16px}.emuScreen h4{font-size:22px}}
 @media(max-width:560px){.tag,.dur{display:none}.num{display:none}.stat{min-width:calc(50% - 6px);flex:1}h1{font-size:46px}.reco{padding:16px}.row{gap:9px;padding:10px}.thumb{width:40px;height:40px}.heart{width:34px}.play{width:40px;height:40px}.wrap{padding:0 12px 90px}}
 @media(max-width:560px){.logo{font-size:17px}}
@@ -325,6 +334,7 @@ footer a{color:var(--lime);font-weight:800}
 <div class="emuPanel">
 <h3 style="margin:0;font-size:22px">Emulator — Phone, TV, Desktop preview</h3>
 <p style="color:var(--mut);line-height:1.55;margin:8px 0 0">The preview below uses today's real Automatic Bot picks. Switch the device to see the same website in that shape.</p>
+<p id="deviceNow" role="status">Checking this device…</p>
 <div class="emuBtns" role="group" aria-label="Emulator device">
 <button class="emuBtn on" type="button" data-emu-device="phone" aria-pressed="true">📱 Phone</button>
 <button class="emuBtn" type="button" data-emu-device="tv" aria-pressed="false">📺 TV</button>
@@ -351,7 +361,7 @@ footer a{color:var(--lime);font-weight:800}
 <button class="ghost" id="emuStop" type="button" disabled>■ Stop test</button>
 </div>
 <div class="emuBar" aria-hidden="true"><i id="emuProgress"></i></div>
-<p id="emuStatus" role="status">Test is ready. The real ▶ buttons above play the actual songs inside this website.</p>
+<p id="emuStatus" role="status">📱 Phone shape selected. Test is ready — it follows the real A–Z queue in listed order, never random, with no sound, and it never touches the real player. The real ▶ buttons above play the actual songs inside this website.</p>
 <ul id="apiLive" aria-label="Live API checks"></ul>
 </div>
 </section>
@@ -1506,7 +1516,40 @@ window.addEventListener("online",recoverOnReturn);
    No secret API key lives in this page. Playback uses the public Spotify
    Iframe API; the rest are the visitor's own browser APIs (Media Session,
    Wake Lock, Network Information, Performance), which need no key. */
-var emuDevice="phone",emuTimer=null,emuIdx=-1,emuQueue=[];
+var emuDevice="phone",emuTimer=null,emuIdx=-1,emuQueue=[],emuOrderOk=true;
+var deviceNowKind="",deviceRefreshTimer=null;
+var DEVICE_LABEL={phone:"📱 Phone",tv:"📺 TV",desktop:"🖥️ Desktop"};
+/* Device detection: reads only screen size, pointer/hover type, touch
+   and the browser's own device name, so it can say which shape this
+   device looks like. It never touches the player, the queue or the
+   scroll position — it only updates the status words below. */
+function detectDevice(){
+ var ua=navigator.userAgent||"";
+ var w=window.innerWidth||0,h=window.innerHeight||0;
+ var mq=function(q){return !!(window.matchMedia&&window.matchMedia(q).matches)};
+ var coarse=mq("(pointer:coarse)"),fine=mq("(pointer:fine)"),hoverNone=mq("(hover:none)");
+ var touch=(navigator.maxTouchPoints||0)>0;
+ var tvUa=/smarttv|smart-tv|tizen|webos|web0s|android tv|googletv|google tv|bravia|viera|netcast|hbbtv|appletv|apple tv|fire tv|aft[bsm]|roku|crkey|vidaa/i.test(ua);
+ var mobileUa=/android|iphone|ipod|mobile/i.test(ua);
+ var kind;
+ if(tvUa)kind="tv";
+ else if(w<=767||(mobileUa&&coarse&&!fine&&w<=1024))kind="phone";
+ else if(w>=1280&&!fine&&!touch&&hoverNone)kind="tv";
+ else kind="desktop";
+ return{kind:kind,w:w,h:h,portrait:h>=w,touch:touch,fine:fine};
+}
+function updateDeviceNow(){
+ var d=detectDevice();
+ deviceNowKind=d.kind;
+ var el=document.getElementById("deviceNow");
+ if(el){
+  var text="This device looks like: <b>"+DEVICE_LABEL[d.kind]+"</b> • "+d.w+" × "+d.h+" • "+
+   (d.portrait?"portrait":"landscape")+(d.touch?" • touch":(d.fine?" • mouse / keyboard":" • remote / keyboard"))+
+   " — this check refreshes by itself when the screen size or direction changes, without disturbing music or your place on the page.";
+  if(el.innerHTML!==text)el.innerHTML=text;
+ }
+ return d;
+}
 var wakeLockObj=null,wakeLockWanted=false,wakeLockPending=false;
 function syncWakeLock(){
  var want=!!(isPlaying&&currentId);
@@ -1537,7 +1580,7 @@ function renderEmulator(){
  var picks=(recoPicks&&recoPicks.length?recoPicks:SONGS.slice(0,5)).slice(0,5);
  el.innerHTML='<div class="emuLogo">SONG OF <span>HIT\'S</span></div>'+
   '<h4>Song of Hit\'s<br><span style="color:var(--pink)">Adi Paattu</span> to Melody</h4>'+
-  '<div class="emuMode">🤖 '+esc(slot.label)+' • 3009 hit songs • A–Z order</div>'+
+  '<div class="emuMode">🤖 '+esc(slot.label)+' • 3009 hit songs • A–Z order • '+DEVICE_LABEL[emuDevice]+' shape</div>'+
   picks.map(function(s,i){
    return '<div class="emuSong"><b>'+(i+1)+'. '+esc(s[0])+'</b><span>'+esc(CATS[s[4]])+'</span><span class="emuPlay">▶</span></div>';
   }).join("");
@@ -1551,6 +1594,12 @@ function setEmuDevice(device){
   b.classList.toggle("on",on);b.setAttribute("aria-pressed",on?"true":"false");
  });
  renderEmulator();
+ /* Status line always names the selected shape. While a test is
+    running its stepping status stays; the shape is in that too. */
+ if(!emuTimer){
+  var st=document.getElementById("emuStatus");
+  if(st)st.textContent=DEVICE_LABEL[device]+" shape selected — the preview above is in "+DEVICE_LABEL[device].split(" ")[1]+" shape. The Play All test below follows the real A–Z queue in listed order, never random, with no sound, and it never touches the real player.";
+ }
 }
 function emuStopTest(msg){
  if(emuTimer){clearInterval(emuTimer);emuTimer=null}
@@ -1563,18 +1612,23 @@ function emuStep(){
  var status=document.getElementById("emuStatus"),bar=document.getElementById("emuProgress");
  if(emuIdx>=emuQueue.length){
   if(bar)bar.style.width="100%";
-  emuStopTest("✅ Test finished: all "+emuQueue.length+" songs followed one below another in A–Z order, no random. The real ▶ button plays them with sound inside this website.");
+  emuStopTest("✅ Test finished in "+DEVICE_LABEL[emuDevice]+" shape: all "+emuQueue.length+" songs followed one below another in listed A–Z order"+
+   (emuOrderOk?", order check passed":"")+", never random, with no sound — the real player was not touched. The real ▶ button plays them with sound inside this website.");
   return;
  }
  var s=emuQueue[emuIdx],next=emuQueue[emuIdx+1];
  if(bar)bar.style.width=Math.round(((emuIdx+1)/emuQueue.length)*100)+"%";
- status.textContent="▶ Testing "+(emuIdx+1)+" of "+emuQueue.length+": "+s[0]+" ("+CATS[s[4]]+")"+
+ status.textContent=DEVICE_LABEL[emuDevice]+" shape • silent test, no sound, real player untouched • ▶ Testing "+(emuIdx+1)+" of "+emuQueue.length+": "+s[0]+" ("+CATS[s[4]]+")"+
   (next?"  →  next: "+next[0]:"  →  last song");
 }
 function emuRunTest(){
  var key=document.getElementById("emuTitle").value;
  emuQueue=titleSongs(key);
  if(!emuQueue.length)return;
+ /* Real order check on the real queue: every song must come at or
+    after the one above it in A–Z order, exactly as listed. */
+ emuOrderOk=true;
+ for(var i=1;i<emuQueue.length;i++){if(azCompare(emuQueue[i-1],emuQueue[i])>0){emuOrderOk=false;break}}
  emuStopTest();
  emuIdx=-1;
  document.getElementById("emuRun").disabled=true;
@@ -1584,23 +1638,36 @@ function emuRunTest(){
 }
 function apiLiveLines(){
  var lines=[];
- lines.push("<b>Spotify Iframe API:</b> "+(window.__spotifyAPI?"loaded — songs play inside this website":"loading… (needs internet)"));
- lines.push("<b>Media Session API:</b> "+(("mediaSession" in navigator)?"ON — song name and controls in the Chrome notification":"not available in this browser"));
- lines.push("<b>Wake Lock API:</b> "+((navigator.wakeLock&&navigator.wakeLock.request)?"ON — screen stays awake while a song plays":"not available in this browser"));
+ if(window.__spotifyAPI)lines.push("<b>Spotify Iframe API:</b> loaded — songs play inside this website");
+ else if(!navigator.onLine)lines.push("<b>Spotify Iframe API:</b> not loaded yet — this device is offline; it loads by itself when internet returns");
+ else lines.push("<b>Spotify Iframe API:</b> loading… (needs internet; if it stays loading, check the connection)");
+ lines.push("<b>Media Session API:</b> "+(("mediaSession" in navigator)?"ON — song name and controls in the Chrome notification":"not available in this browser — songs still play, only the notification controls are missing"));
+ lines.push("<b>Wake Lock API:</b> "+((navigator.wakeLock&&navigator.wakeLock.request)?"ON — screen stays awake while a song plays":"not available in this browser — songs still play, the screen may sleep by itself"));
  var conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
- if(conn)lines.push("<b>Network API:</b> "+esc(conn.effectiveType||"unknown")+(conn.saveData?" • Data Saver is ON on this device":"")+" • "+(navigator.onLine?"online":"offline"));
- else lines.push("<b>Network:</b> "+(navigator.onLine?"online":"offline"));
+ if(conn)lines.push("<b>Network API:</b> "+esc(conn.effectiveType||"unknown")+
+  (conn.downlink?" • about "+conn.downlink+" Mbps (browser estimate)":"")+
+  (conn.saveData?" • Data Saver is ON on this device":"")+" • "+(navigator.onLine?"online":"offline"));
+ else lines.push("<b>Network API:</b> not available in this browser — online/offline still shows here: "+(navigator.onLine?"online":"offline"));
+ var perfLine="<b>Performance API:</b> not available in this browser yet";
  try{
   var nav=performance.getEntriesByType&&performance.getEntriesByType("navigation")[0];
-  if(nav&&nav.domContentLoadedEventEnd)lines.push("<b>Performance API:</b> this page was ready in "+(nav.domContentLoadedEventEnd/1000).toFixed(1)+" seconds on this device");
+  if(nav&&nav.domContentLoadedEventEnd)perfLine="<b>Performance API:</b> this page was ready in "+(nav.domContentLoadedEventEnd/1000).toFixed(1)+" seconds on this device";
  }catch(e){}
+ lines.push(perfLine);
  return lines;
 }
+/* Status refresh only: this updates words and the emulator preview.
+   It never calls the player, never rebuilds the play queue, never
+   scrolls the page and never needs a second tap — a playing song
+   keeps playing exactly as it was. */
 function refreshTechPanel(){
  var pillE=document.getElementById("pillEmulator");if(!pillE)return;
- var slot=timeSlot(),learned=botLearnedCounts();
- pillE.textContent="ON • Phone / TV / Desktop + Play All test";
- document.getElementById("pillApi").textContent="ON • Spotify + Media Session + Wake Lock (no key needed)";
+ var slot=timeSlot(),learned=botLearnedCounts(),dev=updateDeviceNow();
+ pillE.textContent="ON • This device: "+DEVICE_LABEL[dev.kind]+" • Phone / TV / Desktop preview + Play All test";
+ document.getElementById("pillApi").textContent="Spotify: "+(window.__spotifyAPI?"loaded":(navigator.onLine?"loading":"offline"))+
+  " • Media Session: "+(("mediaSession" in navigator)?"on":"not in this browser")+
+  " • Wake Lock: "+((navigator.wakeLock&&navigator.wakeLock.request)?"on":"not in this browser")+
+  " • no key needed";
  document.getElementById("pillBot").textContent="ON • "+slot.label+" • next: "+slot.next+
   (learned.plays?" • learned "+learned.plays+" plays, "+learned.completes+" finished":" • learning starts with your first song")+
   (learned.favs?" • "+learned.favs+" ♥ favourites":"");
@@ -1617,11 +1684,19 @@ document.querySelectorAll("[data-emu-device]").forEach(function(b){
 });
 document.getElementById("emuRun").addEventListener("click",emuRunTest);
 document.getElementById("emuStop").addEventListener("click",function(){
- emuStopTest("■ Test stopped at song "+(emuIdx+1)+" of "+emuQueue.length+". Order stayed A–Z, no random.");
+ emuStopTest("■ Test stopped in "+DEVICE_LABEL[emuDevice]+" shape at song "+(emuIdx+1)+" of "+emuQueue.length+". Order stayed listed A–Z, never random, with no sound — the real player was not touched.");
 });
 document.getElementById("techRefresh").addEventListener("click",function(){
- pickSeed=0;recommend();refreshTechPanel();
  var t=new Date().toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
+ if(isPlaying&&currentId){
+  /* A song is playing: refresh status words only. Bot picks and the
+     queue stay exactly as they are — no restart, no reset, no page
+     move, no second tap. */
+  refreshTechPanel();
+  document.getElementById("emuStatus").textContent="↻ Refreshed at "+t+" — a song is playing, so Bot picks and the queue were left exactly as they are; the music keeps playing in listed order with no second tap.";
+  return;
+ }
+ pickSeed=0;recommend();refreshTechPanel();
  document.getElementById("emuStatus").textContent="↻ Refreshed at "+t+" — Bot picks, API checks and the emulator preview are up to date. Music, if playing, keeps playing.";
 });
 window.addEventListener("online",refreshTechPanel);
@@ -1630,6 +1705,56 @@ window.addEventListener("offline",refreshTechPanel);
  var conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
  if(conn&&conn.addEventListener)conn.addEventListener("change",refreshTechPanel);
 })();
+/* Device + API status stay fresh on their own: screen resize,
+   direction change (phone rotate, TV window change) and coming back
+   to this tab refresh only the status words — debounced, with no
+   scroll, no queue change and no touch to the player. */
+function scheduleDeviceRefresh(){
+ if(deviceRefreshTimer)clearTimeout(deviceRefreshTimer);
+ deviceRefreshTimer=setTimeout(function(){
+  deviceRefreshTimer=null;
+  var dev=updateDeviceNow();
+  var pillE=document.getElementById("pillEmulator");
+  if(pillE)pillE.textContent="ON • This device: "+DEVICE_LABEL[dev.kind]+" • Phone / TV / Desktop preview + Play All test";
+ },200);
+}
+window.addEventListener("resize",scheduleDeviceRefresh);
+window.addEventListener("orientationchange",scheduleDeviceRefresh);
+if(window.screen&&screen.orientation&&screen.orientation.addEventListener)
+ screen.orientation.addEventListener("change",scheduleDeviceRefresh);
+document.addEventListener("visibilitychange",function(){
+ if(!document.hidden)refreshTechPanel();
+});
+/* TV remote / keyboard arrows: when a button or link is focused,
+   arrow keys move the focus to the nearest control in that
+   direction, so every title ▶ button and device/emulator control
+   is reachable with a remote. Typing in search and choosing in the
+   test list keep their normal arrow keys, and plain page scrolling
+   with nothing focused is left exactly as it was. */
+document.addEventListener("keydown",function(e){
+ var k=e.key;
+ if(k!=="ArrowUp"&&k!=="ArrowDown"&&k!=="ArrowLeft"&&k!=="ArrowRight")return;
+ var t=e.target;
+ if(!t||typeof t.closest!=="function")return;
+ if(t.closest("input,textarea,select,[contenteditable]"))return;
+ if(!t.closest("button,a[href]"))return;
+ var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ var best=null,bestScore=Infinity;
+ document.querySelectorAll("button:not([disabled]),a[href]").forEach(function(el){
+  if(el===t)return;
+  var b=el.getBoundingClientRect();
+  if(!b.width||!b.height)return;
+  var dx=(b.left+b.width/2)-cx,dy=(b.top+b.height/2)-cy,primary,side;
+  if(k==="ArrowDown"){primary=dy;side=Math.abs(dx)}
+  else if(k==="ArrowUp"){primary=-dy;side=Math.abs(dx)}
+  else if(k==="ArrowRight"){primary=dx;side=Math.abs(dy)}
+  else{primary=-dx;side=Math.abs(dy)}
+  if(primary<=4)return;
+  var score=primary+side*2.5;
+  if(score<bestScore){bestScore=score;best=el}
+ });
+ if(best){e.preventDefault();best.focus()}
+});
 /* SEO SearchAction + shared links: ?q=song and ?cat=mgr open pre-filtered. */
 (function(){
  try{

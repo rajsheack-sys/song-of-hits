@@ -145,7 +145,7 @@ body.bot-night #recoList .row:first-child{border-color:#8b7bff88;background:line
 .chip{background:var(--panel);border:1px solid var(--line);color:var(--mut);border-radius:99px;padding:9px 15px;font-weight:800}
 .chip.on{background:#fff;color:#111;border-color:#fff}
 .list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.row{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid #ffffff10;border-radius:16px;padding:12px 14px;min-width:0;max-width:100%}
+.row{content-visibility:auto;contain-intrinsic-size:auto 72px;display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid #ffffff10;border-radius:16px;padding:12px 14px;min-width:0;max-width:100%}
 .row:hover{background:var(--panel2)}
 .num{color:#77778c;font-weight:800;width:34px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
 .thumb{width:48px;height:48px;border-radius:12px;flex:none;display:grid;place-items:center;font-family:"Archivo Black";font-size:17px;color:#111}
@@ -210,6 +210,7 @@ body.player-open .wrap{padding-bottom:118px}
 #apiLive b{color:#fff}
 @media(max-width:560px){.emuPanel{padding:16px}.emuScreen h4{font-size:22px}}
 @media(max-width:560px){.tag,.dur{display:none}.num{display:none}.stat{min-width:calc(50% - 6px);flex:1}h1{font-size:46px}.reco{padding:16px}.row{gap:9px;padding:10px}.thumb{width:40px;height:40px}.heart{width:34px}.play{width:40px;height:40px}.wrap{padding:0 12px 90px}}
+button:focus-visible,.search:focus-visible,a:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -256,7 +257,7 @@ body.player-open .wrap{padding-bottom:118px}
 <div class="botmeta" id="botMeta">The Bot checks the time, hit power, freshness and your ♥ favourites, then sets the best songs in A–Z order. Morning picks balance Adi Paattu energy with melody.</div>
 </div>
 <div class="moods" id="moods" aria-label="Choose a mood"></div>
-<p style="color:var(--mut);font-weight:700;font-size:14px;margin:0">Press the round ▶ button at the top-right corner once — every song in this title then plays one after another in A–Z order, no random and no second tap. A small player opens in the bottom corner; tap the playing song again to pause.</p>
+<p style="color:var(--mut);font-weight:700;font-size:14px;margin:0">Press the round ▶ button at the top-right corner once — every song in this title then plays one after another in A–Z order, no random and no second tap. A small player opens in the bottom corner; tap the playing song again to stop — only then ❚❚ shows.</p>
 <div class="botactions"><button class="morePicks" id="morePicks" type="button">↻ More picks like these</button><span style="color:var(--mut);font-weight:700;font-size:13.5px" id="pickSet">Set 1 of today's best picks</span></div>
 <div class="list" id="recoList" style="margin-top:20px"></div>
 </div>
@@ -264,7 +265,7 @@ body.player-open .wrap{padding-bottom:118px}
 
 <section id="songs">
 <div class="headrow"><h2>All Hits</h2><button class="cornerPlay" type="button" data-title-play="all" aria-label="Play all 2000 songs one after another in A–Z order">▶</button></div>
-<p class="lead">Every list is in A–Z order. Search any song or singer — try MGR or Rajini. Press ▶ once on a song and it plays inside this website itself — a small player opens in the bottom corner, and when the song finishes the next song below it plays automatically in A–Z order, no random and no second tap. Press the song button again to pause. Tap ♥ to keep it in your favourites on this page. The round button at the right corner of each title below plays every song in that title one after another in A–Z order.</p>
+<p class="lead">Every list is in A–Z order. Search any song or singer — try MGR or Rajini. Press ▶ once on a song and it plays inside this website itself — a small player opens in the bottom corner, and when the song finishes the next song below it plays automatically in A–Z order, no random and no second tap. Press the song button again to stop — only then ❚❚ shows. Tap ♥ to keep it in your favourites on this page. The round button at the right corner of each title below plays every song in that title one after another in A–Z order.</p>
 <div class="titleGrid">
 <div class="titleBar" data-title-bar="all"><div><b>All Hits</b><span>2000 songs</span></div><button class="titlePlay" type="button" data-title-play="all" aria-label="Play all 2000 All Hits songs one after another in A–Z order">▶</button></div>
 <div class="titleBar" data-title-bar="mgr"><div><b>MGR Hits</b><span>300 songs</span></div><button class="titlePlay" type="button" data-title-play="mgr" aria-label="Play all MGR Hits one after another in A–Z order">▶</button></div>
@@ -276,7 +277,7 @@ body.player-open .wrap{padding-bottom:118px}
 <div class="titleBar" data-title-bar="melody"><div><b>Melody</b><span>300 songs</span></div><button class="titlePlay" type="button" data-title-play="melody" aria-label="Play all Melody songs one after another in A–Z order">▶</button></div>
 </div>
 <div class="tools">
-<input class="search" id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Search song or singer… e.g. MGR, Deva, Aasai, Janaki, Rajini" aria-label="Search songs">
+<input class="search" id="search" type="search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Search song or singer… e.g. MGR, Deva, Aasai, Janaki, Rajini" aria-label="Search songs">
 </div>
 <div class="tools"><div class="chips" id="chips"></div></div>
 <p class="lead" id="count" aria-live="polite"></p>

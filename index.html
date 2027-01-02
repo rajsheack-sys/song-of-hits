@@ -175,7 +175,7 @@ img{max-width:100%}
 </div>
 <div class="botbar" role="status">
 <div class="botrow"><span class="botdot" aria-hidden="true"></span><span class="on">AUTOMATIC BOT</span><span id="botStatus">Checking the time for the best picks…</span></div>
-<div class="botmeta" id="botMeta">The Bot checks the time, hit power and your ♥ favourites, then sets the best songs in A–Z order.</div>
+<div class="botmeta" id="botMeta">The Bot checks the time, hit power, your ♥ favourites and your tracked play-button listening on this device, then sets the best songs in A–Z order.</div>
 </div>
 <div class="moods" id="moods" aria-label="Choose a mood"></div>
 <p style="color:var(--mut);font-weight:700;font-size:14px;margin:0">Tap the round ▶ button at the top-right corner — every song in this title plays one after another in A–Z order, no random. A small player opens in the bottom corner; tap the playing song again to pause.</p>
@@ -248,6 +248,61 @@ var MOODS=[
 {id:"melody",label:"🌙 Night Melody 300"}
 ];
 var mood="auto",filter="all",query="",shown=40,favs={};
+try{var savedFavs=JSON.parse(localStorage.getItem("songOfHitsFavs")||"{}");if(savedFavs&&typeof savedFavs==="object"&&!Array.isArray(savedFavs))favs=savedFavs}catch(e){}
+function saveFavs(){try{localStorage.setItem("songOfHitsFavs",JSON.stringify(favs))}catch(e){}}
+/* Play Button Bot tracking v1 (2027-01-02): remembers, on this device only,
+   which play buttons are used — song plays, title plays, completions,
+   resumes and early stops — so the Automatic Bot learns real listening.
+   Nothing is sent anywhere; counts only boost/penalise Bot picks gently. */
+var playBot={tracks:{},titles:{},cats:{},totalPlays:0,totalCompletes:0,totalStops:0,totalResumes:0,updated:0};
+try{var savedPB=JSON.parse(localStorage.getItem("songOfHitsPlayBotV1")||"null");
+ if(savedPB&&typeof savedPB==="object"&&savedPB.tracks&&typeof savedPB.tracks==="object")playBot=savedPB}catch(e){}
+function savePlayBot(){
+ try{
+  var ids=Object.keys(playBot.tracks);
+  if(ids.length>500){ids.sort(function(a,b){return (playBot.tracks[a].last||0)-(playBot.tracks[b].last||0)});
+   ids.slice(0,ids.length-500).forEach(function(id){delete playBot.tracks[id]})}
+  playBot.updated=Date.now();
+  localStorage.setItem("songOfHitsPlayBotV1",JSON.stringify(playBot));
+ }catch(e){}
+ window.__playBotState={totalPlays:playBot.totalPlays||0,totalCompletes:playBot.totalCompletes||0,
+  totalStops:playBot.totalStops||0,totalResumes:playBot.totalResumes||0,
+  trackedSongs:Object.keys(playBot.tracks).length,titles:playBot.titles,cats:playBot.cats};
+}
+function pbTrack(song){
+ if(!song||!song[3])return null;
+ var t=playBot.tracks[song[3]];
+ if(!t||typeof t!=="object")t=playBot.tracks[song[3]]={p:0,a:0,c:0,s:0,e:0,r:0,last:0,cat:song[4]};
+ t.cat=song[4];return t;
+}
+function pbPlay(song,how){
+ var t=pbTrack(song);if(!t)return;
+ if(how==="auto")t.a=(t.a||0)+1;else t.p=(t.p||0)+1;
+ t.last=Date.now();playBot.totalPlays=(playBot.totalPlays||0)+1;
+ playBot.cats[song[4]]=(playBot.cats[song[4]]||0)+(how==="auto"?1:2);
+ savePlayBot();
+}
+function pbTitle(key){
+ if(!key)return;
+ var t=playBot.titles[key]||(playBot.titles[key]={p:0,last:0});
+ t.p=(t.p||0)+1;t.last=Date.now();savePlayBot();
+}
+function pbComplete(song){
+ var t=pbTrack(song);if(!t)return;
+ t.c=(t.c||0)+1;t.last=Date.now();playBot.totalCompletes=(playBot.totalCompletes||0)+1;savePlayBot();
+}
+function pbStop(song){
+ var t=pbTrack(song);if(!t)return;
+ t.s=(t.s||0)+1;
+ var heard=loadAt?(Date.now()-loadAt)/1000:0;
+ if(heard>0&&heard<30)t.e=(t.e||0)+1;
+ t.last=Date.now();playBot.totalStops=(playBot.totalStops||0)+1;savePlayBot();
+}
+function pbResume(song){
+ var t=pbTrack(song);if(!t)return;
+ t.r=(t.r||0)+1;t.last=Date.now();playBot.totalResumes=(playBot.totalResumes||0)+1;savePlayBot();
+}
+savePlayBot();
 var topPick=null,botDay="",botSlot="",pickSeed=0,recoPicks=[],recoReasons={};
 var queue=[],queueIdx=-1,queueTimer=null,queueSource="",activeTitle=null;
 var currentId=null,isPlaying=false,userPaused=false,loadAt=0,lastPosition=0,lastDuration=0,advancing=false;
@@ -331,6 +386,11 @@ function botScore(s,slotId,profile){
  var score=(s[5]||0)*10;
  var title=s[0].toLowerCase(),artist=s[1].toLowerCase();
  if(favs[s[3]])score+=38;
+ var pb=playBot.tracks[s[3]];
+ if(pb){score+=Math.min(24,(pb.p||0)*6+(pb.c||0)*5+(pb.r||0)*3);
+  score-=Math.min(18,(pb.e||0)*6);
+  if(pb.last&&Date.now()-pb.last<86400000)score-=4}
+ score+=Math.min(12,((playBot.cats&&playBot.cats[s[4]])||0));
  score+=Math.min(18,(profile.cats[s[4]]||0)*4);
  var artistBoost=0;
  artist.split(",").forEach(function(a){artistBoost=Math.max(artistBoost,profile.artists[a.trim()]||0)});
@@ -356,6 +416,9 @@ function botScore(s,slotId,profile){
 function pickReason(s,slotId){
  var title=s[0].toLowerCase();
  if(favs[s[3]])return"♥ Your favourite — the Bot kept it for you";
+ var pbR=playBot.tracks[s[3]];
+ if(pbR&&(pbR.p||0)>=2)return"▶ You played this "+pbR.p+" times — the Bot kept it for you";
+ if(pbR&&(pbR.c||0)>=1)return"▶ You listened to this fully — the Bot kept it for you";
  if((slotId==="night"||mood==="melody")&&(title.indexOf("nila")>=0||title.indexOf("vennila")>=0))return"🌙 Moonlight melody for the night";
  if((slotId==="night"||mood==="melody")&&s[4]==="melody")return"🌙 Soft night melody • Top hit";
  if(s[4]==="mgr")return"👑 MGR classic • Top hit";
@@ -405,10 +468,10 @@ function recommend(){
  var timeNow=now.toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
  if(mood==="auto"){
   document.getElementById("botStatus").textContent=slot.label+" • "+timeNow+" • "+recoPicks.length+" picks in A–Z order";
-  document.getElementById("botMeta").textContent="The Bot checked the time, hit power, "+(slot.id==="night"?"soft night voices and moonlight words, ":"")+"singer variety"+(profile.total?" and your "+profile.total+" ♥ favourite"+(profile.total===1?"":"s"):"")+". Next: "+slot.next+".";
+  document.getElementById("botMeta").textContent="The Bot checked the time, hit power, "+(slot.id==="night"?"soft night voices and moonlight words, ":"")+"singer variety"+(profile.total?" and your "+profile.total+" ♥ favourite"+(profile.total===1?"":"s"):"")+(playBot.totalPlays?" and "+playBot.totalPlays+" tracked play"+(playBot.totalPlays===1?"":"s"):"")+". Next: "+slot.next+".";
  }else{
   document.getElementById("botStatus").textContent="Updated "+dayLabel()+", "+timeNow+" • "+recoPicks.length+" ranked picks in A–Z order";
-  document.getElementById("botMeta").textContent="Ranked by hit power and singer variety"+(profile.total?", with your ♥ favourites boosted":"")+". Tap ✦ Auto for me and the Bot follows the time again.";
+  document.getElementById("botMeta").textContent="Ranked by hit power and singer variety"+(profile.total?", with your ♥ favourites boosted":"")+(playBot.totalPlays?", with your tracked plays learned":"")+". Tap ✦ Auto for me and the Bot follows the time again.";
  }
  document.getElementById("pickSet").textContent="Set "+(pickSeed+1)+" of today's best picks";
  updateButtons();
@@ -428,12 +491,16 @@ function renderChips(){
   return '<button class="chip'+(filter===f[0]?" on":"")+'" type="button" data-filter="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+f[1]+'</button>';
  }).join("");
 }
+function normSearch(x){return String(x).toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
 function filtered(){
- var q=query.trim().toLowerCase();
+ var words=normSearch(query).split(" ").filter(Boolean);
  return SONGS.filter(function(s){
   if(filter==="fav"&&!favs[s[3]])return false;
   if(filter!=="all"&&filter!=="fav"&&s[4]!==filter)return false;
-  if(q&&(s[0]+" "+s[1]).toLowerCase().indexOf(q)<0)return false;
+  if(words.length){
+   var hay=normSearch(s[0]+" "+s[1]+" "+(CATS[s[4]]||"")+" "+(s[4]==="gnanathesikan"?"ilaiyaraaja":s[4]==="dileep"?"a r rahman ar rahman":""));
+   for(var i=0;i<words.length;i++)if(hay.indexOf(words[i])<0)return false;
+  }
   return true;
  });
 }
@@ -509,7 +576,7 @@ function clearQueueTimer(){if(queueTimer){clearTimeout(queueTimer);queueTimer=nu
 function scheduleAdvance(seconds){
  clearQueueTimer();
  if(!isPlaying)return;
- queueTimer=setTimeout(function(){advanceQueue()},Math.max(2,seconds)*1000);
+ queueTimer=setTimeout(function(){advanceQueue(false)},Math.max(2,seconds)*1000);
 }
 /* Playback fix: the Spotify embed iframe is created synchronously inside the
    tap, while the browser still counts it as the user's own action, with
@@ -534,7 +601,7 @@ function setMediaSession(song){
   navigator.mediaSession.playbackState=isPlaying?"playing":"paused";
   navigator.mediaSession.setActionHandler("play",function(){if(currentId&&!isPlaying)toggleCurrent()});
   navigator.mediaSession.setActionHandler("pause",function(){if(currentId&&isPlaying)toggleCurrent()});
-  navigator.mediaSession.setActionHandler("nexttrack",function(){if(currentId&&queueIdx<queue.length-1){advancing=false;advanceQueue()}});
+  navigator.mediaSession.setActionHandler("nexttrack",function(){if(currentId&&queueIdx<queue.length-1){advancing=false;advanceQueue(true)}});
   navigator.mediaSession.setActionHandler("previoustrack",function(){if(currentId&&queueIdx>0)playAt(queue,queueIdx-1,queueSource)});
   navigator.mediaSession.setActionHandler("stop",function(){stopPlayback()});
  }catch(e){}
@@ -555,17 +622,20 @@ function loadAndPlay(song){
  armNeedTap(6000);
  scheduleAdvance((song[2]||180)+4);
 }
-function playAt(list,index,source){
+function playAt(list,index,source,how){
  if(index<0||index>=list.length)return;
  queue=list;queueIdx=index;queueSource=source||"list";
  var song=list[index];
  currentId=song[3];isPlaying=true;userPaused=false;
+ pbPlay(song,how||"manual");
  loadAndPlay(song);
  updateButtons();
 }
-function advanceQueue(){
+function advanceQueue(manualSkip){
  if(advancing)return;
  advancing=true;clearQueueTimer();
+ var finishedSong=byId(currentId);
+ if(finishedSong){if(manualSkip)pbStop(finishedSong);else pbComplete(finishedSong)}
  var next=queueIdx+1;
  if(next>=queue.length){
   isPlaying=false;currentId=null;queue=[];queueIdx=-1;queueSource="";activeTitle=null;sawPlaying=false;
@@ -577,11 +647,12 @@ function advanceQueue(){
  if(queueSource==="list"||queueSource==="playall"){
   if(next>=shown){shown=next+40;renderList()}
  }
- playAt(queue,next,queueSource);
+ playAt(queue,next,queueSource,"auto");
  var btn=document.querySelector((queueSource==="reco"?"#recoList":"#list")+' [data-play="'+song[3]+'"]');
  if(btn){var row=btn.closest(".row");if(row)row.scrollIntoView({block:"nearest",behavior:"smooth"})}
 }
 function stopPlayback(){
+ if(currentId&&isPlaying)pbStop(byId(currentId));
  isPlaying=false;userPaused=true;sawPlaying=false;currentId=null;
  queue=[];queueIdx=-1;queueSource="";activeTitle=null;
  clearQueueTimer();if(needTapTimer)clearTimeout(needTapTimer);
@@ -592,6 +663,7 @@ function toggleCurrent(){
  if(!currentId)return;
  var song=byId(currentId);
  if(isPlaying){
+  pbStop(song);
   isPlaying=false;userPaused=true;sawPlaying=false;clearQueueTimer();
   if(needTapTimer)clearTimeout(needTapTimer);
   document.getElementById("playerSlot").innerHTML="";
@@ -601,6 +673,7 @@ function toggleCurrent(){
   document.title="❚❚ "+(song?song[0]:"")+" — Song of Hit's";
  }else if(song){
   isPlaying=true;userPaused=false;
+  pbResume(song);
   loadAndPlay(song);
  }
  updateButtons();
@@ -620,7 +693,7 @@ document.addEventListener("click",function(e){
  var tp=e.target.closest("[data-title-play]");if(tp){playTitle(tp.getAttribute("data-title-play"));return}
  var m=e.target.closest("[data-mood]");if(m){mood=m.getAttribute("data-mood");pickSeed=0;renderMoods();recommend();return}
  var f=e.target.closest("[data-filter]");if(f){filter=f.getAttribute("data-filter");shown=40;renderChips();renderList();syncQueueToList();return}
- var fv=e.target.closest("[data-fav]");if(fv){var fid=fv.getAttribute("data-fav");favs[fid]=!favs[fid];renderList();if(isPlaying&&queueSource==="reco")recommendKeep();else recommend();return}
+ var fv=e.target.closest("[data-fav]");if(fv){var fid=fv.getAttribute("data-fav");favs[fid]=!favs[fid];if(!favs[fid])delete favs[fid];saveFavs();renderList();if(isPlaying&&queueSource==="reco")recommendKeep();else recommend();return}
  var p=e.target.closest("[data-play]");
  if(p){
   var id=p.getAttribute("data-play");
@@ -648,9 +721,10 @@ function playTitle(key){
  if(activeTitle===key&&currentId){toggleCurrent();return}
  var list=titleSongs(key);
  if(!list.length)return;
+ pbTitle(key);
  if(key==="bot"){
   activeTitle=key;
-  playAt(list,0,"reco");
+  playAt(list,0,"reco","bot");
   var botFirst=document.querySelector('#recoList [data-play="'+list[0][3]+'"]');
   if(botFirst){var botRow=botFirst.closest(".row");if(botRow)botRow.scrollIntoView({block:"nearest",behavior:"smooth"})}
   return;
@@ -659,7 +733,7 @@ function playTitle(key){
  filter=key==="all"?"all":key;
  shown=40;renderChips();renderList();
  activeTitle=key;
- playAt(list,0,"playall");
+ playAt(list,0,"playall","title");
  var first=document.querySelector('#list [data-play="'+list[0][3]+'"]');
  if(first){var row=first.closest(".row");if(row)row.scrollIntoView({block:"nearest",behavior:"smooth"})}
 }

@@ -435,15 +435,104 @@ var spotifyController=null,controllerSongId=null,controllerCreating=false,contro
 var playRetryTimer=null,lastPlayRetryAt=0;
 window.__playerState={id:null,playing:false,position:0,duration:0,queueIndex:-1,queueLength:0};
 /* Play Button Bot learning: kept only on this device in localStorage under
-   songOfHitsPlayBotV1 — per-song plays / completes / early-stops / resumes
-   plus category and title counts. Nothing is sent anywhere. The Bot score
-   gently boosts completed and resumed songs and penalises early stops. */
+   songOfHitsPlayBotV1 — per-song plays (most played), completes (fully
+   heard), early-stops, resumes and total listened time, plus category
+   and title counts. Nothing is sent anywhere. The Bot score uses the
+   completion rate and most-played counts with safe caps, gently boosts
+   resumed songs, and penalises early stops. */
 var PLAY_BOT_KEY="songOfHitsPlayBotV1";
+/* Bounds for on-device tracking, so it can never grow without limit:
+   at most one record per catalogue song (hard-capped), records not
+   played for 180 days are pruned, counters and listened time are
+   capped, and today's already-shown list is capped too. */
+var BOT_MAX_RECORDS=Math.min(2500,Math.max(600,SONGS.length));
+var BOT_MAX_AGE_MS=180*24*60*60*1000;
+var BOT_MAX_COUNT=9999;
+var BOT_MAX_LISTENED_MS=30*24*60*60*1000;
+var BOT_MAX_SHOWN=480;
+function botNum(v,max){v=Number(v);if(!isFinite(v)||v<0)return 0;return Math.min(Math.floor(v),max)}
+function botTime(v,now){v=Number(v);if(!isFinite(v)||v<=0)return 0;return Math.min(Math.floor(v),now+86400000)}
+function botCleanRec(r,now){
+ if(!r||typeof r!=="object"||Array.isArray(r))return null;
+ var listened=r.listenedMs;
+ if(listened==null)listened=r.totalListenedMs;
+ if(listened==null&&r.listenedSec!=null)listened=Number(r.listenedSec)*1000;
+ if(listened==null&&r.totalListenedSec!=null)listened=Number(r.totalListenedSec)*1000;
+ if(listened==null&&r.listenedSeconds!=null)listened=Number(r.listenedSeconds)*1000;
+ var rec={
+  plays:botNum(r.plays,BOT_MAX_COUNT),
+  completes:botNum(r.completes,BOT_MAX_COUNT),
+  earlyStops:botNum(r.earlyStops,BOT_MAX_COUNT),
+  resumes:botNum(r.resumes,BOT_MAX_COUNT),
+  listenedMs:botNum(listened,BOT_MAX_LISTENED_MS),
+  lastPlayedAt:botTime(r.lastPlayedAt,now),
+  lastCompletedAt:botTime(r.lastCompletedAt,now)};
+ if(rec.completes>rec.plays)rec.plays=rec.completes;
+ if(rec.earlyStops>rec.plays)rec.earlyStops=rec.plays;
+ if(!rec.plays&&!rec.completes&&!rec.earlyStops&&!rec.resumes&&!rec.listenedMs)return null;
+ return rec;
+}
+function botCleanCounts(src,allowed){
+ var out={};
+ if(!src||typeof src!=="object"||Array.isArray(src))return out;
+ allowed.forEach(function(k){var v=botNum(src[k],99999);if(v)out[k]=v});
+ return out;
+}
+function botCleanShown(src,now){
+ var out={day:dayKey(new Date(now)),ids:{}};
+ if(!src||typeof src!=="object"||src.day!==out.day||!src.ids||
+    typeof src.ids!=="object"||Array.isArray(src.ids))return out;
+ Object.keys(src.ids).forEach(function(id){
+  if(SONG_BY_ID[id]&&typeof src.ids[id]==="string"&&src.ids[id].length<=64)
+   out.ids[id]=src.ids[id];});
+ var ids=Object.keys(out.ids);
+ if(ids.length>BOT_MAX_SHOWN)
+  ids.slice(0,ids.length-BOT_MAX_SHOWN).forEach(function(id){delete out.ids[id]});
+ return out;
+}
+/* Prune old tracking: drop songs no longer in the catalogue, empty or
+   corrupt records, and anything not played for 180 days; if records
+   still exceed the cap, keep the most recently played and most
+   finished songs (the song playing now is never pruned). Category,
+   title and already-shown data are whitelisted and capped as well. */
+function prunePlayBot(maxRecords){
+ if(!playBot||typeof playBot!=="object"||Array.isArray(playBot))
+  playBot={songs:{},categories:{},titles:{},shown:{}};
+ if(!playBot.songs||typeof playBot.songs!=="object"||Array.isArray(playBot.songs))
+  playBot.songs={};
+ var now=Date.now(),cap=maxRecords||BOT_MAX_RECORDS;
+ Object.keys(playBot.songs).forEach(function(id){
+  if(!SONG_BY_ID[id]){delete playBot.songs[id];return}
+  var r=botCleanRec(playBot.songs[id],now);
+  if(!r){delete playBot.songs[id];return}
+  playBot.songs[id]=r;
+  var last=Math.max(r.lastPlayedAt||0,r.lastCompletedAt||0);
+  if(last&&now-last>BOT_MAX_AGE_MS&&id!==botSessionId&&id!==currentId)
+   delete playBot.songs[id];
+ });
+ var ids=Object.keys(playBot.songs);
+ if(ids.length>cap){
+  ids.sort(function(a,b){
+   if(a===botSessionId||a===currentId)return -1;
+   if(b===botSessionId||b===currentId)return 1;
+   var ra=playBot.songs[a],rb=playBot.songs[b];
+   var va=(ra.lastPlayedAt||0)+Math.min(60*86400000,
+    (ra.completes||0)*7*86400000+(ra.plays||0)*86400000);
+   var vb=(rb.lastPlayedAt||0)+Math.min(60*86400000,
+    (rb.completes||0)*7*86400000+(rb.plays||0)*86400000);
+   return vb-va;});
+  ids.slice(cap).forEach(function(id){delete playBot.songs[id]});
+ }
+ playBot.categories=botCleanCounts(playBot.categories,Object.keys(CATS));
+ playBot.titles=botCleanCounts(playBot.titles,
+  ["all","mgr","deva","gnanathesikan","dileep","rajini","kuthu","melody","bot","song"]);
+ playBot.shown=botCleanShown(playBot.shown,now);
+}
 function loadPlayBot(){
  try{
   var raw=localStorage.getItem(PLAY_BOT_KEY);
   if(raw){var d=JSON.parse(raw);
-   if(d&&typeof d==="object"){
+   if(d&&typeof d==="object"&&!Array.isArray(d)){
     if(d.songs)return{songs:d.songs||{},categories:d.categories||{},titles:d.titles||{},shown:d.shown||{}};
     /* Migrate the older Play Button Bot shape so learned listening
        on this device is never lost:
@@ -451,58 +540,127 @@ function loadPlayBot(){
     if(d.tracks){var songs={};
      Object.keys(d.tracks).forEach(function(id){var t=d.tracks[id]||{};
       songs[id]={plays:(t.p||0)+(t.a||0),completes:t.c||0,earlyStops:t.e||0,
-       resumes:t.r||0,lastPlayedAt:t.last||0,lastCompletedAt:0}});
+       resumes:t.r||0,listenedMs:0,lastPlayedAt:t.last||0,lastCompletedAt:0}});
      return{songs:songs,categories:d.cats||{},titles:d.titles||{},shown:{}}}}}
  }catch(e){}
  return{songs:{},categories:{},titles:{},shown:{}};
 }
 var playBot=loadPlayBot();
 var botSessionStart=0,botListenedMs=0,botEarlyCounted=false,botCompleteCounted=false;
+var botSessionId=null,botCreditedMs=0;
+prunePlayBot();
 var saveBotTimer=null;
-function flushPlayBot(){if(saveBotTimer){clearTimeout(saveBotTimer);saveBotTimer=null}
- try{localStorage.setItem(PLAY_BOT_KEY,JSON.stringify(playBot))}catch(e){}}
-function savePlayBot(){if(saveBotTimer)return;saveBotTimer=setTimeout(flushPlayBot,400)}
 function botSongRec(id){
- if(!playBot.songs[id])playBot.songs[id]={plays:0,completes:0,earlyStops:0,resumes:0,lastPlayedAt:0,lastCompletedAt:0};
- return playBot.songs[id];
+ var r=playBot.songs[id];
+ if(!r||typeof r!=="object"||Array.isArray(r)){
+  r={plays:0,completes:0,earlyStops:0,resumes:0,listenedMs:0,lastPlayedAt:0,lastCompletedAt:0};
+  playBot.songs[id]=r;return r;}
+ r.plays=r.plays||0;r.completes=r.completes||0;r.earlyStops=r.earlyStops||0;
+ r.resumes=r.resumes||0;r.listenedMs=r.listenedMs||0;
+ r.lastPlayedAt=r.lastPlayedAt||0;r.lastCompletedAt=r.lastCompletedAt||0;
+ return r;
 }
 function botListenedNow(){
  var ms=botListenedMs;
  if(isPlaying&&botSessionStart)ms+=Date.now()-botSessionStart;
  return ms;
 }
+/* Credit this play's listened time into the song's total, exactly
+   once: botCreditedMs remembers how much of the current play has
+   already been added, so flushing on pause, hide, close and the
+   playing checkpoint can never double-count. One play can credit at
+   most the song's length plus a small buffer, so a blocked player
+   or a forgotten tab cannot inflate the total. */
+function creditBotListened(song){
+ if(!song||botSessionId!==song[3])return 0;
+ var total=Math.min(botListenedNow(),((song[2]||180)+30)*1000);
+ var delta=total-botCreditedMs;
+ if(delta<=0)return 0;
+ var r=botSongRec(song[3]);
+ r.listenedMs=Math.min(BOT_MAX_LISTENED_MS,(r.listenedMs||0)+delta);
+ botCreditedMs=total;
+ return delta;
+}
+/* Flush = credit the song playing right now, prune, then write.
+   Called on pause/stop, when the page is hidden, frozen or closed
+   (pagehide), and by the checkpoint below — so listening is saved
+   reliably even if the tab is killed straight after. If storage is
+   full, prune harder and try once more. Nothing leaves this device. */
+function flushPlayBot(){
+ if(saveBotTimer){clearTimeout(saveBotTimer);saveBotTimer=null}
+ var sess=byId(botSessionId||currentId);
+ if(sess)creditBotListened(sess);
+ prunePlayBot();
+ try{localStorage.setItem(PLAY_BOT_KEY,JSON.stringify(playBot))}
+ catch(e){
+  prunePlayBot(600);
+  try{localStorage.setItem(PLAY_BOT_KEY,JSON.stringify(playBot))}catch(e2){}
+ }
+}
+function savePlayBot(){if(saveBotTimer)return;saveBotTimer=setTimeout(flushPlayBot,400)}
+/* While a song plays, checkpoint its listened time every 15 seconds
+   (and count a completion as soon as 80% is heard), so even a sudden
+   browser kill loses at most a few seconds of tracking. */
+function botCheckpoint(){
+ if(!currentId||!isPlaying||botSessionId!==currentId)return;
+ var song=byId(currentId);if(!song)return;
+ creditBotListened(song);
+ maybeRecordComplete(song);
+ savePlayBot();
+}
 function recordBotPlay(song,isResume){
  if(!song)return;
+ /* Leaving another song: credit its listened time and settle its
+    complete / early-stop signal before this play starts. */
+ if(botSessionId&&botSessionId!==song[3]){
+  var prev=byId(botSessionId);
+  if(prev){creditBotListened(prev);maybeRecordComplete(prev);maybeRecordEarlyStop(prev)}
+ }else if(!isResume&&botSessionId===song[3]){
+  /* Same song started again as a new play: credit the last play. */
+  creditBotListened(song);maybeRecordComplete(song);maybeRecordEarlyStop(song);
+ }
  var r=botSongRec(song[3]);
- if(isResume){r.resumes++}
- else{
-  r.plays++;
-  playBot.categories[song[4]]=(playBot.categories[song[4]]||0)+1;
+ if(isResume){
+  r.resumes=Math.min(BOT_MAX_COUNT,(r.resumes||0)+1);
+  if(botSessionId!==song[3]){
+   botListenedMs=0;botCreditedMs=0;botEarlyCounted=false;botCompleteCounted=false;}
+ }else{
+  r.plays=Math.min(BOT_MAX_COUNT,(r.plays||0)+1);
+  playBot.categories[song[4]]=Math.min(99999,(playBot.categories[song[4]]||0)+1);
   var titleKey=activeTitle||"song";
-  playBot.titles[titleKey]=(playBot.titles[titleKey]||0)+1;
+  playBot.titles[titleKey]=Math.min(99999,(playBot.titles[titleKey]||0)+1);
+  botListenedMs=0;botCreditedMs=0;botEarlyCounted=false;botCompleteCounted=false;
  }
  r.lastPlayedAt=Date.now();
+ botSessionId=song[3];
  botSessionStart=Date.now();
- if(!isResume){botListenedMs=0;botEarlyCounted=false;botCompleteCounted=false}
  savePlayBot();
 }
 function recordBotPause(song){
  if(botSessionStart)botListenedMs+=Date.now()-botSessionStart;
  botSessionStart=0;
+ if(song)creditBotListened(song);
  maybeRecordEarlyStop(song);
+ savePlayBot();
 }
 function maybeRecordEarlyStop(song){
  if(!song||botEarlyCounted||botCompleteCounted)return;
  var listened=botListenedNow(),durMs=(song[2]||180)*1000;
  if(listened>2000&&listened<45000&&listened<durMs*0.35){
-  botSongRec(song[3]).earlyStops++;botEarlyCounted=true;savePlayBot();
+  creditBotListened(song);
+  var r=botSongRec(song[3]);
+  r.earlyStops=Math.min(BOT_MAX_COUNT,(r.earlyStops||0)+1);
+  botEarlyCounted=true;savePlayBot();
  }
 }
 function maybeRecordComplete(song){
  if(!song||botCompleteCounted)return;
  var listened=botListenedNow(),durMs=(song[2]||180)*1000;
  if(listened>=durMs*0.8){
-  var r=botSongRec(song[3]);r.completes++;r.lastCompletedAt=Date.now();
+  creditBotListened(song);
+  var r=botSongRec(song[3]);
+  r.completes=Math.min(BOT_MAX_COUNT,(r.completes||0)+1);
+  r.lastCompletedAt=Date.now();
   botCompleteCounted=true;savePlayBot();
  }
 }
@@ -607,13 +765,29 @@ function botScore(s,slotId,profile,weekendMorning){
  score+=Math.min(16,artistBoost*5);
  /* Weekend morning: a little extra Adi Paattu / Rajini energy. */
  if(weekendMorning&&(s[4]==="kuthu"||s[4]==="rajini"))score+=10;
- /* Play Button Bot learning: completed/resumed songs get gentle credit,
-    early stops are penalised, and often-played titles get a small lift. */
+ /* Play Button Bot learning: most-played counts, completion rate,
+    total listened time and resumes get capped credit; early stops
+    are penalised, and often-played titles get a small lift. */
  var pb=playBot.songs[s[3]];
  if(pb){
-  score+=Math.min(18,(pb.completes||0)*6);
-  score+=Math.min(12,(pb.resumes||0)*4);
-  score-=Math.min(20,(pb.earlyStops||0)*7);
+  var pbPlays=pb.plays||0,pbCompletes=pb.completes||0;
+  /* Most played: log-scaled and capped, so a song played again and
+     again rises, but no play count can ever overwhelm hit power. */
+  score+=Math.min(10,Math.log(1+pbPlays)*4);
+  /* Completion rate: how often this song is heard to the end, with
+     smoothing and a confidence weight so one lucky finish (or one
+     skip) cannot swing the picks — a proven finisher rises, a song
+     usually left unfinished steps back. Capped both ways. */
+  if(pbPlays>=2){
+   var completionRate=(pbCompletes+1)/(pbPlays+2);
+   var confidence=Math.min(1,pbPlays/5);
+   score+=(completionRate-0.5)*18*confidence;
+  }
+  score+=Math.min(6,pbCompletes*2);
+  score+=Math.min(6,(pb.resumes||0)*2);
+  /* Total listened time on this device: capped, log-scaled credit. */
+  score+=Math.min(5,Math.log(1+(pb.listenedMs||0)/60000)*2.2);
+  score-=Math.min(18,(pb.earlyStops||0)*6);
   /* Recency freshness: played in the last few hours = pushed down so the
      picks feel fresh, unless it is a ♥ favourite. Fully-listened credit
      above still softens the push. */
@@ -829,10 +1003,22 @@ function updateButtons(){
    if(t)b.setAttribute("aria-label",(playingNow?"Pause ":(id===currentId?"Resume ":"Play "))+t.textContent);}
  });
  document.querySelectorAll("[data-title-play]").forEach(function(b){
-  var active=b.getAttribute("data-title-play")===activeTitle&&!!currentId;
-  b.textContent=(active&&isPlaying)?"❚❚":"▶";
+  var key=b.getAttribute("data-title-play");
+  var active=key===activeTitle&&!!currentId;
+  /* Sir's title-button rule: while a title is playing its right-corner
+     button stays ▶; ❚❚ shows only after pressing it again to
+     stop/pause (and ▶ returns when pressed again to resume). The
+     pink "on" colour still marks the title that is playing. */
+  b.textContent=(active&&!isPlaying)?"❚❚":"▶";
   b.classList.toggle("on",active&&isPlaying);
   b.classList.toggle("loading",active&&isPlaying&&!sawPlaying);
+  if(!b.getAttribute("data-play-label"))
+   b.setAttribute("data-play-label",b.getAttribute("aria-label")||"Play");
+  var titleName={bot:"Automatic Bot picks",all:"All Hits",mgr:"MGR Hits",
+   deva:"Deva Hits",gnanathesikan:"Gnanathesikan Hits",dileep:"Dileep Hits",
+   rajini:"Rajini Hits",kuthu:"Adi Paattu",melody:"Melody"}[key]||"this title";
+  b.setAttribute("aria-label",active?(isPlaying?"Pause ":"Resume ")+titleName
+   :b.getAttribute("data-play-label"));
  });
  document.querySelectorAll("[data-title-bar]").forEach(function(bar){
   bar.classList.toggle("now",bar.getAttribute("data-title-bar")===activeTitle&&!!currentId);
@@ -1039,6 +1225,9 @@ function onPlaybackUpdate(e){
  if(!d.isPaused){
   clearEndGrace();
   if(!isPlaying){isPlaying=true;userPaused=false;
+   /* Resumed inside the small player itself: count the resume and
+      restart the listened-time segment for this song. */
+   if(song)recordBotPlay(song,true);
    if("mediaSession" in navigator){try{navigator.mediaSession.playbackState="playing"}catch(err){}}}
   /* Believe "playing" from this not-paused update itself. Waiting for
      an advancing position is what restarted the song again and again
@@ -1160,6 +1349,8 @@ function advanceQueue(manual){
  while(next<queue.length&&
        (queue[next][3]===currentId||(REP_ID_BY_ID[queue[next][3]]||queue[next][3])===curRep))next++;
  if(next>=queue.length){
+  creditBotListened(byId(currentId));flushPlayBot();
+  botSessionStart=0;botSessionId=null;botListenedMs=0;botCreditedMs=0;
   isPlaying=false;currentId=null;queue=[];queueIdx=-1;queueSource="";activeTitle=null;sawPlaying=false;
   clearPlayRetry();
   if(spotifyController){try{spotifyController.pause()}catch(e){}}
@@ -1177,12 +1368,15 @@ function advanceQueue(manual){
 }
 function stopPlayback(){
  var stopped=byId(currentId);maybeRecordComplete(stopped);maybeRecordEarlyStop(stopped);
+ creditBotListened(stopped);
  isPlaying=false;userPaused=true;sawPlaying=false;currentId=null;
  queue=[];queueIdx=-1;queueSource="";activeTitle=null;
  clearQueueTimer();clearWatchdog();clearPlayRetry();clearEndGrace();
  if(spotifyController){try{spotifyController.pause()}catch(e){}}
  else document.getElementById("playerSlot").innerHTML="";
- hidePlayer();updateButtons();
+ hidePlayer();flushPlayBot();
+ botSessionStart=0;botSessionId=null;botListenedMs=0;botCreditedMs=0;
+ updateButtons();
 }
 function toggleCurrent(){
  if(!currentId)return;
@@ -1280,7 +1474,11 @@ function recoverOnReturn(){
   if(Date.now()-loadAt>durMs+4000)advanceQueue();
  }
 }
-document.addEventListener("visibilitychange",function(){if(!document.hidden)recoverOnReturn()});
+/* Save listening reliably the moment the page is hidden, frozen or
+   closed: flushPlayBot credits the song playing right now first. */
+document.addEventListener("visibilitychange",function(){
+ if(document.hidden)flushPlayBot();else recoverOnReturn()});
+document.addEventListener("freeze",flushPlayBot);
 window.addEventListener("pageshow",recoverOnReturn);
 window.addEventListener("pagehide",flushPlayBot);
 window.addEventListener("online",recoverOnReturn);
@@ -1423,7 +1621,7 @@ window.addEventListener("offline",refreshTechPanel);
  }catch(e){}
 })();
 
-renderMoods();renderChips();renderList();recommend();refreshTechPanel();warmSpotifyPlayer(true);setInterval(checkNewDay,30000);setInterval(refreshTechPanel,60000);
+renderMoods();renderChips();renderList();recommend();refreshTechPanel();warmSpotifyPlayer(true);setInterval(checkNewDay,30000);setInterval(refreshTechPanel,60000);setInterval(botCheckpoint,15000);
 </script>
 </body>
 </html>

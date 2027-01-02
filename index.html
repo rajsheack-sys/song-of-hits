@@ -11,6 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Song of Hit's</title>
+<link rel="preconnect" href="https://open.spotify.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Archivo+Black&display=swap" rel="stylesheet">
@@ -22,6 +23,7 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer;min-heig
 button,a,input{touch-action:manipulation}
 :focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 .row,.stat,.titleBar{contain:layout style}
+.row{content-visibility:auto;contain-intrinsic-size:auto 74px}
 img{max-width:100%}
 .wrap{max-width:1180px;margin:auto;padding:0 18px 90px}
 .top{position:sticky;top:0;z-index:20;background:#0b0b10e8;backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
@@ -827,7 +829,15 @@ function playTitle(key){
 }
 document.getElementById("moreBtn").onclick=function(){shown+=60;renderList()};
 document.getElementById("morePicks").onclick=function(){pickSeed++;recommend(true)};
-document.getElementById("search").addEventListener("input",function(e){query=e.target.value;shown=40;renderList();syncQueueToList()});
+/* Hourly strengthening (2027-01-02): rapid search keystrokes are
+   coalesced into one render per frame, so the list stays steady. */
+var searchFrame=0;
+document.getElementById("search").addEventListener("input",function(e){
+ query=e.target.value;shown=40;
+ if(searchFrame)return;
+ var raf=window.requestAnimationFrame||function(cb){return setTimeout(cb,16)};
+ searchFrame=raf(function(){searchFrame=0;renderList();syncQueueToList()});
+});
 /* Recover on return: refresh the Bot if the day/time-slot changed while
    away, and only advance if the playing song is already past its full
    length (timers can be throttled in a hidden tab). */

@@ -146,6 +146,16 @@ body.bot-night #recoList .row:first-child{border-color:#8b7bff88;background:line
 .chip{background:var(--panel);border:1px solid var(--line);color:var(--mut);border-radius:99px;padding:9px 15px;font-weight:800}
 .chip.on{background:#fff;color:#111;border-color:#fff}
 .list{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+/* Long-list rendering: song rows far from the screen skip layout and
+   paint until they are near it, so the 2,100-song list renders and
+   scrolls faster and steadier on phone/TV. The intrinsic sizes match
+   the real row heights (and the `auto` keyword remembers each row's
+   true size after its first render), so page height and scroll
+   position do not jump. No colours, layout or wording change. */
+#list .row{content-visibility:auto;contain-intrinsic-size:auto 74px}
+#recoList .row{content-visibility:auto;contain-intrinsic-size:auto 82px}
+.titleBar{content-visibility:auto;contain-intrinsic-size:auto 72px}
+@media(max-width:560px){#list .row{contain-intrinsic-size:auto 62px}#recoList .row{contain-intrinsic-size:auto 78px}}
 .row{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid #ffffff10;border-radius:16px;padding:12px 14px;min-width:0;max-width:100%}
 .row:hover{background:var(--panel2)}
 .num{color:#77778c;font-weight:800;width:34px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
